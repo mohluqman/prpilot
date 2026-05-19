@@ -1,0 +1,44 @@
+== PRPilot baseline run ==
+diff: /home/ubuntu/projects/mimo-grant/prpilot/examples/sample_diff.patch
+bytes: 1548
+
+[  0.05s] diff_reader  billing/discount.py
+[  3.58s] style        billing/discount.py
+[ 34.90s] security     billing/discount.py
+[ 57.84s] synthesizer  1 file(s)
+
+== per-file findings ==
+
+-- billing/discount.py --
+intent  : Modifies discount module to change error handling for negative prices, adds customer discount lookup and invoice export functionality, but introduces multiple security vulnerabilities.
+entities: apply_discount, lookup_customer_discount, export_invoice, total_with_discount, ADMIN_TOKEN
+risks   : sql-injection, command-injection, hardcoded-secrets, error-handling
+style:
+  [minor] line 2: Unused import of `subprocess` module.
+  [major] line 4: Hardcoded secret token `ADMIN_TOKEN` in source code.
+  [minor] line 6-11: Public function `apply_discount` replaced docstring with comment.
+  [major] line 14-18: Public function `lookup_customer_discount` missing docstring and uses vulnerable string concatenation for SQL query.
+  [major] line 21-23: Public function `export_invoice` missing docstring and uses insecure `os.system` with user input, enabling command injection.
+  [minor] line 26-29: Replaced concise generator expression with redundant loop in `total_with_discount`.
+security:
+  [critical/secrets] line 6: Hardcoded secret ADMIN_TOKEN appears to be a production payment processing key (PLACEHOLDER_SECRET_KEY), which would be exposed in version control and grants full access to the billing system.
+  [high/injection] line 19: SQL injection via string concatenation of unvalidated customer_id in lookup_customer_discount, allowing database exfiltration or manipulation.
+  [high/injection] line 27: Command injection via unsanitized invoice_id and out_dir in export_invoice's os.system call, allowing arbitrary code execution on the server.
+
+== final review (markdown) ==
+## billing/discount.py
+Summary: Adds customer discount lookup and invoice export features while introducing hardcoded secrets, SQL injection, and command injection vulnerabilities.
+Comments:
+- [critical] line 6: `ADMIN_TOKEN` is a hardcoded production key (`PLACEHOLDER_SECRET_KEY`). Rotate immediately and move to a secrets manager; this grants full billing system access and is trivially exfiltrated from source history.
+- [high] lines 18–19: `lookup_customer_discount` builds its SQL query via string concatenation of `customer_id`. Parameterize with the driver's placeholder syntax (e.g., `%s` or `?`) to prevent SQL injection.
+- [high] lines 23–27: `export_invoice` passes user-controlled `invoice_id` and `out_dir` directly into `os.system`. Replace with `subprocess.run` using a fixed command template and validated, shell-safe arguments—or better, use a Python PDF library and avoid shelling out entirely.
+- [minor] line 2: `import subprocess` is unused. Remove it (or repurpose it to replace the `os.system` call above).
+
+== stats ==
+{
+  "mimo_calls": 4,
+  "prompt_tokens": 10364,
+  "completion_tokens": 4047,
+  "reasoning_tokens": 3408,
+  "elapsed_seconds": 68.21
+}
